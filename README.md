@@ -58,6 +58,10 @@ MACVIEW_PROVISION_PROFILE="/path/to/MacView.provisionprofile" \
 
 The app's entitlements are applied to the top-level app signature; nested code receives Hardened Runtime without inheriting unnecessary entitlements. Mac App Store distribution uses its provisioning/signing and App Store submission flow, not the Developer ID notarization workflow above. A custom App Store icon and the remaining App Store metadata/review requirements still need to be supplied.
 
+## Source releases
+
+The **Source release** GitHub Actions workflow runs formatting, tests, Clippy, and a release build on macOS, then creates a `vX.Y.Z` tag and GitHub Release from `main`. Run it from the Actions tab and enter the version from `Cargo.toml` (currently `0.1.0`). It rejects mismatched versions and tags that already exist. GitHub automatically attaches source archives; this workflow does not publish an unsigned Mac app binary. Signed and notarized app downloads can be added after the Developer ID and notarization credentials are configured.
+
 ## Dependency security
 
 `cargo-audit` is a CLI tool, not an application dependency. Install the same pinned version used by CI and run it locally with:

@@ -1,0 +1,87 @@
+name: Source release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version from Cargo.toml, without the v prefix"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify release source
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal --component clippy --component rustfmt
+
+      - name: Check formatting
+        run: cargo +1.95.0 fmt --all -- --check
+
+      - name: Run tests
+        run: cargo +1.95.0 test --locked
+
+      - name: Run Clippy
+        run: cargo +1.95.0 clippy --locked --all-targets -- -D warnings
+
+      - name: Build release binary
+        run: cargo +1.95.0 build --release --locked
+
+  release:
+    name: Tag and publish source release
+    runs-on: ubuntu-latest
+    needs: verify
+    permissions:
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate release version
+        id: validate
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Releases must be created from main." >&2
+            exit 1
+          fi
+
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version: $RELEASE_VERSION" >&2
+            exit 1
+          fi
+
+          cargo_version="$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)"
+          if [[ "$RELEASE_VERSION" != "$cargo_version" ]]; then
+            echo "Requested version $RELEASE_VERSION does not match Cargo.toml ($cargo_version)." >&2
+            exit 1
+          fi
+
+          release_tag="v$RELEASE_VERSION"
+          existing_tag="$(git ls-remote --tags origin "refs/tags/$release_tag")"
+          if [[ -n "$existing_tag" ]]; then
+            echo "Tag $release_tag already exists." >&2
+            exit 1
+          fi
+
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Create tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.validate.outputs.tag }}
+        run: |
+          gh release create "$RELEASE_TAG" \
+            --target "$GITHUB_SHA" \
+            --title "MacView $RELEASE_TAG" \
+            --generate-notes
